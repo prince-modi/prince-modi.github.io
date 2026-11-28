@@ -49,6 +49,16 @@ def strip_frontmatter(text):
     return text
 
 
+def is_draft(index_md):
+    """True when the post's front matter has draft: true, so it isn't on the site."""
+    text = index_md.read_text(encoding="utf-8")
+    if not text.startswith("---"):
+        return False
+    end = text.find("\n---", 3)
+    front = text[3:end] if end != -1 else ""
+    return re.search(r"^draft:\s*true\s*$", front, re.MULTILINE | re.IGNORECASE) is not None
+
+
 def markdown_to_text(md):
     text = md
     text = re.sub(r"```.*?```", "", text, flags=re.DOTALL)  # fenced code blocks
@@ -227,7 +237,7 @@ def posts_needing_audio():
     needed = []
     for post_dir in sorted(POSTS_DIR.iterdir()) if POSTS_DIR.exists() else []:
         index_md = post_dir / "index.md"
-        if not index_md.exists():
+        if not index_md.exists() or is_draft(index_md):
             continue
         text = markdown_to_text(strip_frontmatter(index_md.read_text(encoding="utf-8")))
         if len(text) < 50:
@@ -257,7 +267,9 @@ def main():
         return 0
 
     for post_dir in sorted(POSTS_DIR.iterdir()):
-        if not post_dir.is_dir():
+        if not post_dir.is_dir() or not (post_dir / "index.md").exists():
+            continue
+        if is_draft(post_dir / "index.md"):
             continue
         try:
             generate_for_post(post_dir, api_key)

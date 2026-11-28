@@ -2,6 +2,7 @@
 title: "I am struggling with Cognitive Outsourcing"
 summary: 'I try to create a system that helps me with my ongoing struggle of outsourcing all my thinking to LLMs. (WiP)'
 date: 2026-07-27
+draft: true
 math: false
 toc: false
 tags:
