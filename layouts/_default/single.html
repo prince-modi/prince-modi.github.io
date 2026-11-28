@@ -145,25 +145,85 @@
     wrap(content);
 
     function normalize(s) {
-      // Strip ALL non-alphanumerics (not just non-apostrophes) so straight vs
-      // Hugo's typographic smart quotes ('/' don't) don't cause false mismatches.
-      return s.toLowerCase().replace(/[^a-z0-9]/g, '');
+      // Lowercase, drop possessive 's, then strip all non-alphanumerics so smart
+      // quotes and punctuation don't cause false mismatches.
+      return s.toLowerCase().replace(/['’]s\b/g, '').replace(/[^a-z0-9]/g, '');
     }
 
-    var j = 0;
-    var lookahead = 6;
+    // Align page words (P) with narration words (A). The narration skips math,
+    // code and some lists, and says some things differently, so a simple
+    // look-ahead loses sync. Instead: anchor on 3-word phrases that occur exactly
+    // once on each side, keep the anchors that are in order (longest increasing
+    // subsequence), then fill the gaps between anchors with a small LCS.
+    var P = [], pIdx = [];
     for (var i = 0; i < domWords.length; i++) {
-      var target = normalize(domWords[i].text);
-      if (!target) continue;
-      var found = -1;
-      for (var k = j; k < Math.min(j + lookahead, words.length); k++) {
-        if (normalize(words[k].w) === target) { found = k; break; }
+      var t = normalize(domWords[i].text);
+      if (t) { P.push(t); pIdx.push(i); }
+    }
+    var A = words.map(function (w) { return normalize(w.w); });
+
+    function trigramCounts(arr) {
+      var m = new Map();
+      for (var x = 0; x + 2 < arr.length; x++) {
+        var key = arr[x] + ' ' + arr[x + 1] + ' ' + arr[x + 2];
+        var e = m.get(key);
+        if (e) { e.n++; } else { m.set(key, { n: 1, pos: x }); }
       }
-      if (found !== -1) {
-        domWords[i].el.dataset.start = words[found].s;
-        domWords[i].el.dataset.end = words[found].e;
-        j = found + 1;
+      return m;
+    }
+    var pTri = trigramCounts(P), aTri = trigramCounts(A);
+    var cands = [];
+    pTri.forEach(function (pe, key) {
+      var ae = aTri.get(key);
+      if (pe.n === 1 && ae && ae.n === 1) cands.push([pe.pos, ae.pos]);
+    });
+    cands.sort(function (u, v) { return u[0] - v[0]; });
+
+    // Longest increasing subsequence on the audio positions.
+    var tails = [], tailIdx = [], prev = new Array(cands.length);
+    for (var c = 0; c < cands.length; c++) {
+      var lo = 0, hi = tails.length;
+      while (lo < hi) { var mid = (lo + hi) >> 1; if (tails[mid] < cands[c][1]) lo = mid + 1; else hi = mid; }
+      tails[lo] = cands[c][1]; tailIdx[lo] = c; prev[c] = lo > 0 ? tailIdx[lo - 1] : -1;
+    }
+    var anchors = [];
+    for (var at = tailIdx.length ? tailIdx[tailIdx.length - 1] : -1; at !== -1; at = prev[at]) anchors.push(cands[at]);
+    anchors.reverse();
+
+    var pairs = [];  // [pagePos, audioPos]
+    function lcsFill(p0, p1, a0, a1) {
+      var n = p1 - p0, m = a1 - a0;
+      if (n <= 0 || m <= 0) return;
+      if (n * m > 250000) return;  // gap too large to align cheaply; leave it unmatched
+      var dp = new Uint16Array((n + 1) * (m + 1));
+      for (var x = n - 1; x >= 0; x--) {
+        for (var y = m - 1; y >= 0; y--) {
+          dp[x * (m + 1) + y] = P[p0 + x] === A[a0 + y]
+            ? dp[(x + 1) * (m + 1) + y + 1] + 1
+            : Math.max(dp[(x + 1) * (m + 1) + y], dp[x * (m + 1) + y + 1]);
+        }
       }
+      var x2 = 0, y2 = 0;
+      while (x2 < n && y2 < m) {
+        if (P[p0 + x2] === A[a0 + y2]) { pairs.push([p0 + x2, a0 + y2]); x2++; y2++; }
+        else if (dp[(x2 + 1) * (m + 1) + y2] >= dp[x2 * (m + 1) + y2 + 1]) x2++;
+        else y2++;
+      }
+    }
+    var pp = 0, ap = 0;
+    for (var q = 0; q < anchors.length; q++) {
+      var pa = anchors[q][0], aa = anchors[q][1];
+      if (pa < pp || aa < ap) continue;
+      lcsFill(pp, pa, ap, aa);
+      for (var d = 0; d < 3; d++) pairs.push([pa + d, aa + d]);
+      pp = pa + 3; ap = aa + 3;
+    }
+    lcsFill(pp, P.length, ap, A.length);
+
+    for (var r = 0; r < pairs.length; r++) {
+      var el = domWords[pIdx[pairs[r][0]]].el, w = words[pairs[r][1]];
+      el.dataset.start = w.s;
+      el.dataset.end = w.e;
     }
 
     var matched = domWords.filter(function (w) { return w.el.dataset.start !== undefined; });
