@@ -12,7 +12,6 @@ tags:
 summary: "A technical walkthrough of the transformer attention block, the parallelism strategies used to distribute it (DP, TP, CP, PP), mixture-of-experts dispatch and combine, and the collective communication primitives and cost models underneath all of it."
 ---
 
-*Note: Significant portions of this article, including diagrams and code, were generated with the assistance of Claude (Anthropic). I wanted to be upfront about that, since I'd want to know before spending my time on something, and I imagine you might feel the same. If you find any inaccuracies feel free to point them out to me.*
 
 ## 1. Introduction
 
@@ -919,6 +918,8 @@ FFN:        output_i = Σ_c  GELU(x_i · W_up[:, c])  · W_down[c, :]
 ```
 
 Two differences matter. Attention's keys are dynamic: `K = x @ W_K` is recomputed from the surrounding context on every forward pass. The FFN's keys are static, fixed at the end of training. This is why the FFN requires no cross-token communication while attention's score step does, and it restates the criterion of Section 2.4 in a second setting. Attention's weights are also normalized by a softmax and must sum to one across positions, where the FFN's activations are unconstrained: all `d_ff` units may fire strongly, or none may.
+
+*Note: Portions of this article, such as the diagrams and the code, were generated with the assistance of Claude (Anthropic). If you find any inaccuracies feel free to point them out to me.*
 
 ## References
 
